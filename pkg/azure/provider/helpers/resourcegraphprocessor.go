@@ -38,7 +38,10 @@ func ExtractVMNamesFromVMsNICsDisks(ctx context.Context, factory access.Factory,
 	}
 	vmNames := sets.New[string]()
 
-	queryTemplateArgs := prepareQueryTemplateArgs(resourceGroup, providerSpec.Tags)
+	queryTemplateArgs, err := prepareQueryTemplateArgs(resourceGroup, providerSpec.Tags)
+	if err != nil {
+		return nil, status.WrapError(codes.Internal, fmt.Sprintf("failed to prepare query args for resourceGroup %s: %v", resourceGroup, err), err)
+	}
 	resultEntries, err := accesshelpers.QueryAndMap[resultEntry](ctx, rgAccess, connectConfig.SubscriptionID, createVMNameMapperFn(), listVmsNICsAndDisksQueryTemplate, queryTemplateArgs...)
 	if err != nil {
 		return nil, status.WrapError(codes.Internal, fmt.Sprintf("failed to get VM names from VMs, NICs and Disks for resourceGroup :%s: error: %v", resourceGroup, err), err)
@@ -56,17 +59,39 @@ func ExtractVMNamesFromVMsNICsDisks(ctx context.Context, factory access.Factory,
 	return vmNames.UnsortedList(), nil
 }
 
-func prepareQueryTemplateArgs(resourceGroup string, providerSpecTags map[string]string) []any {
-	// NOTE: length is 3 because in the query we have a max of 3 parameter substitutions. This should be changed if the number of parameters change to prevent unnecessary resizing.
-	templateArgs := make([]any, 0, 3)
-	// NOTE: preserve the same order as these are ordered parameters which will be used for substitution.
-	templateArgs = append(templateArgs, resourceGroup)
+// kqlStringEscaper escapes backslashes and single quotes for safe interpolation into KQL single-quoted string literals.
+var kqlStringEscaper = strings.NewReplacer(
+	`\`, `\\`,
+	`'`, `\'`,
+)
+
+func prepareQueryTemplateArgs(resourceGroup string, providerSpecTags map[string]string) ([]any, error) {
+	var clusterKey, roleKey string
+	var clusterCount, roleCount int
+
 	for k := range providerSpecTags {
-		if strings.HasPrefix(k, utils.ClusterTagPrefix) || strings.HasPrefix(k, utils.RoleTagPrefix) {
-			templateArgs = append(templateArgs, k)
+		if strings.HasPrefix(k, utils.ClusterTagPrefix) {
+			clusterKey = k
+			clusterCount++
+		} else if strings.HasPrefix(k, utils.RoleTagPrefix) {
+			roleKey = k
+			roleCount++
 		}
 	}
-	return templateArgs
+	if clusterCount > 1 {
+		return nil, fmt.Errorf("ambiguous tags: %d keys with prefix %q", clusterCount, utils.ClusterTagPrefix)
+	}
+	if roleCount > 1 {
+		return nil, fmt.Errorf("ambiguous tags: %d keys with prefix %q", roleCount, utils.RoleTagPrefix)
+	}
+	if clusterKey == "" || roleKey == "" {
+		return nil, fmt.Errorf("missing mandatory tags: cluster or role tag not found")
+	}
+	return []any{
+		kqlStringEscaper.Replace(resourceGroup),
+		kqlStringEscaper.Replace(clusterKey),
+		kqlStringEscaper.Replace(roleKey),
+	}, nil
 }
 
 func createVMNameMapperFn() accesshelpers.MapperFn[resultEntry] {

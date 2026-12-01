@@ -234,6 +234,8 @@ func (c *ClusterState) GetSubnet(resourceGroup, subnetName, vnetName string) *ar
 
 // MarkVirtualMachineInTerminalState marks the virtual machine in terminal state.
 func (c *ClusterState) MarkVirtualMachineInTerminalState(vmName string) bool {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 	if machineResources, ok := c.MachineResourcesMap[vmName]; ok {
 		if machineResources.VM == nil || machineResources.VM.Properties == nil {
 			// There is no VM present, skipping marking the VM in terminal state
@@ -247,6 +249,8 @@ func (c *ClusterState) MarkVirtualMachineInTerminalState(vmName string) bool {
 
 // MarkAllDataDisksInDetachment marks all data disks that are captured as part of VirtualMachine.Properties.StorageProfile.DataDisks as currently being detached.
 func (c *ClusterState) MarkAllDataDisksInDetachment(vmName string) bool {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 	if machineResources, ok := c.MachineResourcesMap[vmName]; ok {
 		if machineResources.VM == nil ||
 			machineResources.VM.Properties == nil ||
@@ -265,6 +269,8 @@ func (c *ClusterState) MarkAllDataDisksInDetachment(vmName string) bool {
 
 // GetVM returns an armcompute.VirtualMachine having the same name as the passed in vmName.
 func (c *ClusterState) GetVM(vmName string) *armcompute.VirtualMachine {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	if machineResources, ok := c.MachineResourcesMap[vmName]; ok {
 		return machineResources.VM
 	}
@@ -299,6 +305,8 @@ func (c *ClusterState) DeleteVM(vmName string) {
 // CreateVM creates a new VM in the resourceGroup using vmParams.
 // This new VM will be added to the ClusterState and also returned for consumption.
 func (c *ClusterState) CreateVM(resourceGroup string, vmParams armcompute.VirtualMachine) (*armcompute.VirtualMachine, error) {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 	vmName := *vmParams.Name
 	machineResources, ok := c.MachineResourcesMap[vmName]
 	// It is assumed that this method will be called after the NIC referenced in vmParams has been created.
@@ -317,6 +325,8 @@ func (c *ClusterState) CreateVM(resourceGroup string, vmParams armcompute.Virtua
 
 // GetNIC gets a NIC matching the passed name if one exists.
 func (c *ClusterState) GetNIC(nicName string) *armnetwork.Interface {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	for _, m := range c.MachineResourcesMap {
 		if m.NIC != nil && *m.NIC.Name == nicName {
 			return m.NIC
@@ -349,6 +359,8 @@ loop:
 // CreateNIC creates a nic with the passed in nicName and nic parameters.
 // The nic is also associated with the VM and ClusterState is updated.
 func (c *ClusterState) CreateNIC(nicName string, nic *armnetwork.Interface) *armnetwork.Interface {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 	vmName := utils.ExtractVMNameFromNICName(nicName)
 	machineResources, ok := c.MachineResourcesMap[vmName]
 	if !ok {
@@ -363,6 +375,8 @@ func (c *ClusterState) CreateNIC(nicName string, nic *armnetwork.Interface) *arm
 
 // GetDisk gets the Disk matching diskName.
 func (c *ClusterState) GetDisk(diskName string) *armcompute.Disk {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	diskType, machine := c.getDiskTypeAndOwningMachineResources(diskName)
 	switch diskType {
 	case DiskTypeOS:
@@ -400,6 +414,8 @@ func (c *ClusterState) DeleteDisk(diskName string) {
 
 // GetVMsMatchingTagKeys returns VM names for all configured VMs in the ClusterState that has all tagKeys.
 func (c *ClusterState) GetVMsMatchingTagKeys(tagKeys []string) []string {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	vmNames := make([]string, 0, len(c.MachineResourcesMap))
 	for vmName, mr := range c.MachineResourcesMap {
 		if mr.VM != nil {
@@ -414,6 +430,8 @@ func (c *ClusterState) GetVMsMatchingTagKeys(tagKeys []string) []string {
 
 // GetNICNamesMatchingTagKeys returns NIC names in ClusterState that has all tagKeys.
 func (c *ClusterState) GetNICNamesMatchingTagKeys(tagKeys []string) []string {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	nicNames := make([]string, 0, len(c.MachineResourcesMap))
 	for _, mr := range c.MachineResourcesMap {
 		if mr.NIC != nil {
@@ -428,6 +446,8 @@ func (c *ClusterState) GetNICNamesMatchingTagKeys(tagKeys []string) []string {
 
 // GetDiskNamesMatchingTagKeys returns Disk (OS and Data disk) names in ClusterState that has all tagKeys.
 func (c *ClusterState) GetDiskNamesMatchingTagKeys(tagKeys []string) []string {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	var diskNames []string
 	for _, mr := range c.MachineResourcesMap {
 		if mr.OSDisk != nil {
@@ -460,6 +480,8 @@ func containsAllTagKeys(resourceTags map[string]*string, tagKeys []string) bool 
 // irrespective of if the VM in each MachineResources object exists. This covers the case where
 // left over NIC/Disk(s) are there but the corresponding VM is not present.
 func (c *ClusterState) GetAllVMNamesFromMachineResources() []string {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
 	vmNames := make([]string, 0, len(c.MachineResourcesMap))
 	for vmName := range c.MachineResourcesMap {
 		vmNames = append(vmNames, vmName)
