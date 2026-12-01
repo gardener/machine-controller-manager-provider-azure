@@ -67,7 +67,7 @@ if [[ "${SKIP_UNIT_TESTS}" != "" ]]; then
 else
 	echo ">>>>> Invoking unit tests"
 	TEST_PACKAGES="pkg"
-	GINKGO_COMMON_FLAGS="-r -timeout=1h0m0s --randomize-all --randomize-suites --fail-on-pending --show-node-events"
+	GINKGO_COMMON_FLAGS="-race -r -timeout=1h0m0s --randomize-all --randomize-suites --fail-on-pending --show-node-events"
 	test_with_coverage
 	echo ">>>>> Finished executing unit tests"
 fi
