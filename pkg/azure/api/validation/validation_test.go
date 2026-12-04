@@ -611,6 +611,144 @@ func TestCapacityReservationConfig(t *testing.T) {
 	g.Expect(errList).To(BeEmpty())
 }
 
+func TestCharsetValidation(t *testing.T) {
+	const control = "bad\nvalue"
+
+	fldPath := field.NewPath("providerSpec")
+	g := NewWithT(t)
+
+	table := []struct {
+		description string
+		errList     func() field.ErrorList
+		field       string
+	}{
+		{
+			"should forbid control character in location",
+			func() field.ErrorList {
+				return ValidateProviderSpec(api.AzureProviderSpec{
+					Location:      control,
+					ResourceGroup: "rg",
+					SubnetInfo:    api.AzureSubnetInfo{VnetName: "vnet", SubnetName: "subnet"},
+				})
+			},
+			"providerSpec.location",
+		},
+		{
+			"should forbid control character in resourceGroup",
+			func() field.ErrorList {
+				return ValidateProviderSpec(api.AzureProviderSpec{
+					Location:      "westeurope",
+					ResourceGroup: control,
+					SubnetInfo:    api.AzureSubnetInfo{VnetName: "vnet", SubnetName: "subnet"},
+				})
+			},
+			"providerSpec.resourceGroup",
+		},
+		{
+			"should forbid control character in subnetInfo.vnetName",
+			func() field.ErrorList {
+				return validateSubnetInfo(api.AzureSubnetInfo{VnetName: control, SubnetName: "subnet"}, fldPath.Child("subnetInfo"))
+			},
+			"providerSpec.subnetInfo.vnetName",
+		},
+		{
+			"should forbid control character in subnetInfo.subnetName",
+			func() field.ErrorList {
+				return validateSubnetInfo(api.AzureSubnetInfo{VnetName: "vnet", SubnetName: control}, fldPath.Child("subnetInfo"))
+			},
+			"providerSpec.subnetInfo.subnetName",
+		},
+		{
+			"should forbid control character in subnetInfo.vnetResourceGroup",
+			func() field.ErrorList {
+				return validateSubnetInfo(api.AzureSubnetInfo{VnetName: "vnet", SubnetName: "subnet", VnetResourceGroup: ptr.To(control)}, fldPath.Child("subnetInfo"))
+			},
+			"providerSpec.subnetInfo.vnetResourceGroup",
+		},
+		{
+			"should forbid control character in vmSize",
+			func() field.ErrorList {
+				return validateHardwareProfile(api.AzureHardwareProfile{VMSize: control}, fldPath.Child("hardwareProfile"))
+			},
+			"providerSpec.hardwareProfile.vmSize",
+		},
+		{
+			"should forbid control character in adminUsername",
+			func() field.ErrorList {
+				return validateOSProfile(api.AzureOSProfile{AdminUsername: control}, fldPath.Child("osProfile"))
+			},
+			"providerSpec.osProfile.adminUsername",
+		},
+		{
+			"should forbid control character in imageReference.id",
+			func() field.ErrorList {
+				return validateStorageImageRef(api.AzureImageReference{ID: control}, fldPath.Child("imageReference"))
+			},
+			"providerSpec.imageReference.id",
+		},
+		{
+			"should forbid control character in imageReference.communityGalleryImageID",
+			func() field.ErrorList {
+				return validateStorageImageRef(api.AzureImageReference{CommunityGalleryImageID: ptr.To(control)}, fldPath.Child("imageReference"))
+			},
+			"providerSpec.imageReference.communityGalleryImageID",
+		},
+		{
+			"should forbid control character in imageReference.sharedGalleryImageID",
+			func() field.ErrorList {
+				return validateStorageImageRef(api.AzureImageReference{SharedGalleryImageID: ptr.To(control)}, fldPath.Child("imageReference"))
+			},
+			"providerSpec.imageReference.sharedGalleryImageID",
+		},
+		{
+			"should forbid control character in urn publisher",
+			func() field.ErrorList {
+				return validateURN(control+":offer:sku:version", fldPath.Child("urn"))
+			},
+			"providerSpec.urn",
+		},
+		{
+			"should forbid control character in capacityReservationGroupID",
+			func() field.ErrorList {
+				return validateCapacityReservationConfig(&api.CapacityReservation{CapacityReservationGroupID: ptr.To(control)}, fldPath.Child("capacityReservation"))
+			},
+			"providerSpec.capacityReservation.capacityReservationGroupID",
+		},
+		{
+			"should forbid control character in tag key",
+			func() field.ErrorList {
+				return validateTags(map[string]string{
+					control:                               "value",
+					"kubernetes.io-cluster-shoot--ns--x":  "1",
+					"kubernetes.io-role-node":             "1",
+				}, fldPath.Child("tags"))
+			},
+			"providerSpec.tags.key",
+		},
+		{
+			"should forbid control character in tag value",
+			func() field.ErrorList {
+				return validateTags(map[string]string{
+					"my-key":                             control,
+					"kubernetes.io-cluster-shoot--ns--x": "1",
+					"kubernetes.io-role-node":            "1",
+				}, fldPath.Child("tags"))
+			},
+			"providerSpec.tags.my-key",
+		},
+	}
+
+	for _, entry := range table {
+		t.Run(entry.description, func(_ *testing.T) {
+			errList := entry.errList()
+			g.Expect(errList).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal(entry.field),
+			}))))
+		})
+	}
+}
+
 func createSecret(clientID, clientSecret, workloadIdentityTokenFile, subscriptionID, tenantID, userData string) *corev1.Secret {
 	data := make(map[string][]byte, 4)
 	if !utils.IsEmptyString(clientID) {
