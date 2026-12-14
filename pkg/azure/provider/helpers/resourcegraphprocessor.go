@@ -40,7 +40,7 @@ func ExtractVMNamesFromVMsNICsDisks(ctx context.Context, factory access.Factory,
 
 	queryTemplateArgs, err := prepareQueryTemplateArgs(resourceGroup, providerSpec.Tags)
 	if err != nil {
-		return nil, status.WrapError(codes.Internal, fmt.Sprintf("failed to prepare query args for resourceGroup %s: %v", resourceGroup, err), err)
+		return nil, status.WrapError(codes.InvalidArgument, fmt.Sprintf("failed to prepare query args for resourceGroup %s: %v", resourceGroup, err), err)
 	}
 	resultEntries, err := accesshelpers.QueryAndMap[resultEntry](ctx, rgAccess, connectConfig.SubscriptionID, createVMNameMapperFn(), listVmsNICsAndDisksQueryTemplate, queryTemplateArgs...)
 	if err != nil {

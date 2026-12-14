@@ -89,6 +89,8 @@ func NewClusterState(providerSpec api.AzureProviderSpec) *ClusterState {
 
 // AddMachineResources adds MachineResources against a VM/Machine name.
 func (c *ClusterState) AddMachineResources(m MachineResources) {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
 	c.MachineResourcesMap[m.Name] = m
 }
 
