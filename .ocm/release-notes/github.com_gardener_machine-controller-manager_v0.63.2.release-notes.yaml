@@ -1,0 +1,24 @@
+ocm:
+  component_name: github.com/gardener/machine-controller-manager
+  component_version: v0.63.2
+release_notes:
+- audience: developer
+  author:
+    hostname: github.com
+    type: githubUser
+    username: gagan16k
+  category: other
+  contents: Fix MCM crash scenarios and bugs
+  mimetype: text/markdown
+  reference: '[#1210](https://github.com/gardener/machine-controller-manager/pull/1210)'
+  type: standard
+- audience: developer
+  author:
+    hostname: github.com
+    type: githubUser
+    username: gagan16k
+  category: other
+  contents: Hardening changes to bootstrap token lifecycle
+  mimetype: text/markdown
+  reference: '[#1211](https://github.com/gardener/machine-controller-manager/pull/1211)'
+  type: standard
