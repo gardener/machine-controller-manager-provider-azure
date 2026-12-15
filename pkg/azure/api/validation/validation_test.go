@@ -738,7 +738,7 @@ func TestCharsetValidation(t *testing.T) {
 	}
 
 	for _, entry := range table {
-		t.Run(entry.description, func(_ *testing.T) {
+		t.Run(entry.description, func(t *testing.T) {
 			g := NewWithT(t)
 			errList := entry.errList()
 			g.Expect(errList).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{

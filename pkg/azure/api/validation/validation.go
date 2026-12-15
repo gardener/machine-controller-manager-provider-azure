@@ -143,6 +143,7 @@ func validateProperties(properties api.AzureVirtualMachineProperties, fldPath *f
 	allErrs = append(allErrs, validateAvailabilityAndScalingConfig(properties, fldPath)...)
 	allErrs = append(allErrs, validateCapacityReservationConfig(properties.CapacityReservation, fldPath.Child("capacityReservation"))...)
 	allErrs = append(allErrs, validateSecurityProfile(properties.SecurityProfile, fldPath.Child("securityProfile"))...)
+	allErrs = append(allErrs, validateIdentityID(properties.IdentityID, fldPath.Child("identity"))...)
 	return allErrs
 }
 
@@ -310,12 +311,47 @@ func validateDataDisks(disks []api.AzureDataDisk, fldPath *field.Path) field.Err
 	return allErrs
 }
 
+func validateIdentityID(identityID *string, fldPath *field.Path) field.ErrorList {
+	var allErrs field.ErrorList
+	if identityID != nil && !utils.IsEmptyString(*identityID) {
+		if !isPrintableASCII(*identityID) {
+			allErrs = append(allErrs, field.Invalid(fldPath, *identityID, "must contain only printable characters"))
+		} else {
+			_, err := arm.ParseResourceID(*identityID)
+			if err != nil {
+				allErrs = append(allErrs, field.Invalid(fldPath, *identityID, "must be a valid Azure resource ID"))
+			}
+		}
+	}
+	return allErrs
+}
+
 func validateAvailabilityAndScalingConfig(properties api.AzureVirtualMachineProperties, fldPath *field.Path) field.ErrorList {
 	var allErrs field.ErrorList
 
 	isZoneConfigured := properties.Zone != nil
 	isAvailabilitySetConfigured := properties.AvailabilitySet != nil && !utils.IsEmptyString(properties.AvailabilitySet.ID)
+	if isAvailabilitySetConfigured {
+		if !isPrintableASCII(properties.AvailabilitySet.ID) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, "must contain only printable characters"))
+		} else {
+			_, err := arm.ParseResourceID(properties.AvailabilitySet.ID)
+			if err != nil {
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, "must be a valid Azure resource ID"))
+			}
+		}
+	}
 	isVirtualMachineScaleSetConfigured := properties.VirtualMachineScaleSet != nil && !utils.IsEmptyString(properties.VirtualMachineScaleSet.ID)
+	if isVirtualMachineScaleSetConfigured {
+		if !isPrintableASCII(properties.VirtualMachineScaleSet.ID) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, "must contain only printable characters"))
+		} else {
+			_, err := arm.ParseResourceID(properties.VirtualMachineScaleSet.ID)
+			if err != nil {
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, "must be a valid Azure resource ID"))
+			}
+		}
+	}
 
 	/*
 			Azure API documentation clearly states that the consumers cannot set both VMSS and AvailabilitySet at the same time.
