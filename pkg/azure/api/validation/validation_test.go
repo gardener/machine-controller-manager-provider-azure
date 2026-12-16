@@ -354,8 +354,8 @@ func TestValidateDataDisks(t *testing.T) {
 
 func TestValidateAvailabilityAndScalingConfig(t *testing.T) {
 	var (
-		testAvailabilitySet = api.AzureSubResource{ID: "availability-set-1"}
-		testVMScaleSet      = api.AzureSubResource{ID: "vm-scale-set-1"}
+		testAvailabilitySet = api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/availabilitySets/availability-set-1"}
+		testVMScaleSet      = api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachineScaleSets/vm-scale-set-1"}
 	)
 	fldPath := field.NewPath("providerSpec.properties")
 
@@ -386,11 +386,17 @@ func TestValidateAvailabilityAndScalingConfig(t *testing.T) {
 		{"should allow only setting of availabilitySet", nil, &testAvailabilitySet, nil, 0, nil},
 		{"should allow only setting of zone", pointer.Int(1), nil, nil, 0, nil},
 		{"should allow only setting of virtualMachineScaleSet", nil, nil, &testVMScaleSet, 0, nil},
+		{"should reject availabilitySet with invalid resource ID", nil, &api.AzureSubResource{ID: "availability-set-1"}, nil, 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.availabilitySet.id")}))),
+		},
+		{"should reject virtualMachineScaleSet with invalid resource ID", nil, nil, &api.AzureSubResource{ID: "vm-scale-set-1"}, 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.virtualMachineScaleSet.id")}))),
+		},
 	}
 
-	g := NewWithT(t)
 	for _, entry := range table {
-		t.Run(entry.description, func(_ *testing.T) {
+		t.Run(entry.description, func(t *testing.T) {
+			g := NewWithT(t)
 			vmProperties := api.AzureVirtualMachineProperties{
 				AvailabilitySet:        entry.availabilitySet,
 				Zone:                   entry.zone,

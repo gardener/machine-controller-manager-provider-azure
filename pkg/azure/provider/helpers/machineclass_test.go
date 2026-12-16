@@ -21,8 +21,8 @@ const (
 )
 
 func TestDecodeMachineSetConfig(t *testing.T) {
-	vmssMachineSetConfig := api.AzureMachineSetConfig{ID: "vmss-0", Kind: api.MachineSetKindVMO}
-	availabilitySetMachineSetConfig := api.AzureMachineSetConfig{ID: "as-0", Kind: api.MachineSetKindAvailabilitySet}
+	vmssMachineSetConfig := api.AzureMachineSetConfig{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachineScaleSets/vmss-0", Kind: api.MachineSetKindVMO}
+	availabilitySetMachineSetConfig := api.AzureMachineSetConfig{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/availabilitySets/as-0", Kind: api.MachineSetKindAvailabilitySet}
 	table := []struct {
 		description      string
 		machineSetConfig api.AzureMachineSetConfig
@@ -46,8 +46,6 @@ func TestDecodeMachineSetConfig(t *testing.T) {
 		},
 	}
 
-	g := NewWithT(t)
-
 	providerSpec := testhelp.NewProviderSpecBuilder(testResourceGroupName, testShootNs, testWorkerPool0Name).
 		WithDefaultHardwareProfile().
 		WithSubnetInfo("vnet-0").
@@ -58,7 +56,8 @@ func TestDecodeMachineSetConfig(t *testing.T) {
 	providerSpec.Properties.Zone = nil
 
 	for _, entry := range table {
-		t.Run(entry.description, func(_ *testing.T) {
+		t.Run(entry.description, func(t *testing.T) {
+			g := NewWithT(t)
 			providerSpec.Properties.MachineSet = &entry.machineSetConfig
 			machineClass, err := fakes.CreateMachineClass(providerSpec, nil)
 			g.Expect(err).To(BeNil())
