@@ -107,22 +107,112 @@ func TestPrepareQueryTemplateArgs(t *testing.T) {
 }
 
 func TestKQLInjectionPrevented(t *testing.T) {
-	g := NewWithT(t)
 	clusterKey := fmt.Sprintf("%s-shoot", utils.ClusterTagPrefix)
 	roleKey := fmt.Sprintf("%s-node", utils.RoleTagPrefix)
+	const benignRG = "my-rg"
 
-	// A single quote in the resource group name would, without escaping, close the KQL
-	// string literal early — removing the resource-group filter and widening the query
-	// to the entire subscription.
-	maliciousRG := "rg' | project name //"
-	tags := map[string]string{clusterKey: "1", roleKey: "1"}
-	args, err := prepareQueryTemplateArgs(maliciousRG, tags)
-	g.Expect(err).ToNot(HaveOccurred())
+	// Baseline: number of unescaped single quotes in a query built from benign inputs.
+	// A successful injection shifts KQL string-literal boundaries and changes this count.
+	benignArgs, err := prepareQueryTemplateArgs(benignRG, map[string]string{clusterKey: "1", roleKey: "1"})
+	if err != nil {
+		t.Fatalf("unexpected error preparing benign query args: %v", err)
+	}
+	expectedQuoteCount := countUnescapedSingleQuotes(fmt.Sprintf(listVmsNICsAndDisksQueryTemplate, benignArgs...))
 
-	// The quote must be escaped so it stays inside the KQL string literal.
-	g.Expect(args[0]).To(Equal(`rg\' | project name //`))
+	table := []struct {
+		description   string
+		resourceGroup string
+		clusterKey    string
+		roleKey       string
+		expectedArgs  []any
+	}{
+		{
+			// Without escaping, the quote closes the literal early, removing the
+			// resource-group filter and widening the query to the entire subscription.
+			description:   "single quote in resource group",
+			resourceGroup: "rg' | project name //",
+			clusterKey:    clusterKey,
+			roleKey:       roleKey,
+			expectedArgs:  []any{`rg\' | project name //`, clusterKey, roleKey},
+		},
+		{
+			// Without escaping, the trailing backslash escapes the closing quote.
+			description:   "trailing backslash in resource group",
+			resourceGroup: `rg\`,
+			clusterKey:    clusterKey,
+			roleKey:       roleKey,
+			expectedArgs:  []any{`rg\\`, clusterKey, roleKey},
+		},
+		{
+			// Without escaping, the tag filter becomes always-true and matches
+			// resources belonging to other clusters.
+			description:   "single quote in cluster tag key",
+			resourceGroup: benignRG,
+			clusterKey:    clusterKey + "' or 1==1 //",
+			roleKey:       roleKey,
+			expectedArgs:  []any{benignRG, clusterKey + `\' or 1==1 //`, roleKey},
+		},
+		{
+			description:   "backslash followed by single quote in cluster tag key",
+			resourceGroup: benignRG,
+			clusterKey:    clusterKey + `\' or 1==1 //`,
+			roleKey:       roleKey,
+			expectedArgs:  []any{benignRG, clusterKey + `\\\' or 1==1 //`, roleKey},
+		},
+		{
+			description:   "single quote in role tag key",
+			resourceGroup: benignRG,
+			clusterKey:    clusterKey,
+			roleKey:       roleKey + "' or 1==1 //",
+			expectedArgs:  []any{benignRG, clusterKey, roleKey + `\' or 1==1 //`},
+		},
+		{
+			description:   "trailing backslash in role tag key",
+			resourceGroup: benignRG,
+			clusterKey:    clusterKey,
+			roleKey:       roleKey + `\`,
+			expectedArgs:  []any{benignRG, clusterKey, roleKey + `\\`},
+		},
+		{
+			description:   "all inputs malicious",
+			resourceGroup: "rg' | project name //",
+			clusterKey:    clusterKey + "' or 1==1 //",
+			roleKey:       roleKey + `\`,
+			expectedArgs:  []any{`rg\' | project name //`, clusterKey + `\' or 1==1 //`, roleKey + `\\`},
+		},
+	}
 
-	// The escaped form must appear verbatim in the final query.
-	query := fmt.Sprintf(listVmsNICsAndDisksQueryTemplate, args...)
-	g.Expect(query).To(ContainSubstring(`rg\' | project name //`))
+	for _, entry := range table {
+		t.Run(entry.description, func(t *testing.T) {
+			g := NewWithT(t)
+			tags := map[string]string{entry.clusterKey: "1", entry.roleKey: "1"}
+			args, err := prepareQueryTemplateArgs(entry.resourceGroup, tags)
+			g.Expect(err).ToNot(HaveOccurred())
+
+			// Every interpolated value must be escaped so it stays inside its KQL string literal.
+			g.Expect(args).To(Equal(entry.expectedArgs))
+
+			query := fmt.Sprintf(listVmsNICsAndDisksQueryTemplate, args...)
+			for _, arg := range entry.expectedArgs {
+				g.Expect(query).To(ContainSubstring(arg.(string)))
+			}
+			// The query structure must be identical to the benign one.
+			g.Expect(countUnescapedSingleQuotes(query)).To(Equal(expectedQuoteCount))
+		})
+	}
+}
+
+// countUnescapedSingleQuotes counts single quotes that are not preceded by an escaping
+// backslash, i.e. the quotes that actually open or close KQL string literals.
+func countUnescapedSingleQuotes(s string) int {
+	count := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++ // skip the escaped character
+		case '\'':
+			count++
+		}
+	}
+	return count
 }
