@@ -143,7 +143,7 @@ func validateProperties(properties api.AzureVirtualMachineProperties, fldPath *f
 	allErrs = append(allErrs, validateAvailabilityAndScalingConfig(properties, fldPath)...)
 	allErrs = append(allErrs, validateCapacityReservationConfig(properties.CapacityReservation, fldPath.Child("capacityReservation"))...)
 	allErrs = append(allErrs, validateSecurityProfile(properties.SecurityProfile, fldPath.Child("securityProfile"))...)
-	allErrs = append(allErrs, validateIdentityID(properties.IdentityID, fldPath.Child("identity"))...)
+	allErrs = append(allErrs, validateIdentityID(properties.IdentityID, fldPath.Child("identityID"))...)
 	return allErrs
 }
 
@@ -317,9 +317,11 @@ func validateIdentityID(identityID *string, fldPath *field.Path) field.ErrorList
 		if !isPrintableASCII(*identityID) {
 			allErrs = append(allErrs, field.Invalid(fldPath, *identityID, "must contain only printable characters"))
 		} else {
-			_, err := arm.ParseResourceID(*identityID)
+			resourceID, err := arm.ParseResourceID(*identityID)
 			if err != nil {
 				allErrs = append(allErrs, field.Invalid(fldPath, *identityID, "must be a valid Azure resource ID"))
+			} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "userAssignedIdentities") {
+				allErrs = append(allErrs, field.Invalid(fldPath, *identityID, fmt.Sprintf("provided resource ID must be of type 'userAssignedIdentities', got '%s'", resourceType)))
 			}
 		}
 	}
@@ -335,9 +337,11 @@ func validateAvailabilityAndScalingConfig(properties api.AzureVirtualMachineProp
 		if !isPrintableASCII(properties.AvailabilitySet.ID) {
 			allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, "must contain only printable characters"))
 		} else {
-			_, err := arm.ParseResourceID(properties.AvailabilitySet.ID)
+			resourceID, err := arm.ParseResourceID(properties.AvailabilitySet.ID)
 			if err != nil {
 				allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, "must be a valid Azure resource ID"))
+			} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "availabilitySets") {
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, fmt.Sprintf("provided resource ID must be of type 'availabilitySets', got '%s'", resourceType)))
 			}
 		}
 	}
@@ -346,9 +350,11 @@ func validateAvailabilityAndScalingConfig(properties api.AzureVirtualMachineProp
 		if !isPrintableASCII(properties.VirtualMachineScaleSet.ID) {
 			allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, "must contain only printable characters"))
 		} else {
-			_, err := arm.ParseResourceID(properties.VirtualMachineScaleSet.ID)
+			resourceID, err := arm.ParseResourceID(properties.VirtualMachineScaleSet.ID)
 			if err != nil {
 				allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, "must be a valid Azure resource ID"))
+			} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "virtualMachineScaleSets") {
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, fmt.Sprintf("provided resource ID must be of type 'virtualMachineScaleSets', got '%s'", resourceType)))
 			}
 		}
 	}
@@ -400,7 +406,7 @@ func validateCapacityReservationConfig(capacityReservationConfig *api.CapacityRe
 					field.Invalid(
 						fldPath.Child("capacityReservationGroupID"),
 						*capacityReservationGroupID,
-						fmt.Sprintf("provided resource ID must be of type 'CapacityReservationGroups', got '%s'", resourceType),
+						fmt.Sprintf("provided resource ID must be of type 'capacityReservationGroups', got '%s'", resourceType),
 					),
 				)
 			}
