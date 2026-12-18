@@ -9,6 +9,7 @@ package validation
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -44,9 +45,13 @@ func ValidateProviderSpec(spec api.AzureProviderSpec) field.ErrorList {
 
 	if utils.IsEmptyString(spec.Location) {
 		allErrs = append(allErrs, field.Required(specPath.Child("location"), "must provide a location"))
+	} else if !isPrintableASCII(spec.Location) {
+		allErrs = append(allErrs, field.Invalid(specPath.Child("location"), spec.Location, "must contain only printable characters"))
 	}
 	if utils.IsEmptyString(spec.ResourceGroup) {
 		allErrs = append(allErrs, field.Required(specPath.Child("resourceGroup"), "must provide a resourceGroup"))
+	} else if !isPrintableASCII(spec.ResourceGroup) {
+		allErrs = append(allErrs, field.Invalid(specPath.Child("resourceGroup"), spec.ResourceGroup, "must contain only printable characters"))
 	}
 
 	allErrs = append(allErrs, validateSubnetInfo(spec.SubnetInfo, specPath.Child("subnetInfo"))...)
@@ -111,9 +116,16 @@ func validateSubnetInfo(subnetInfo api.AzureSubnetInfo, fldPath *field.Path) fie
 
 	if utils.IsEmptyString(subnetInfo.VnetName) {
 		allErrs = append(allErrs, field.Required(fldPath.Child("vnetName"), "must provide vnetName"))
+	} else if !isPrintableASCII(subnetInfo.VnetName) {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("vnetName"), subnetInfo.VnetName, "must contain only printable characters"))
 	}
 	if utils.IsEmptyString(subnetInfo.SubnetName) {
 		allErrs = append(allErrs, field.Required(fldPath.Child("subnetName"), "must provide subnetName"))
+	} else if !isPrintableASCII(subnetInfo.SubnetName) {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("subnetName"), subnetInfo.SubnetName, "must contain only printable characters"))
+	}
+	if subnetInfo.VnetResourceGroup != nil && !isPrintableASCII(*subnetInfo.VnetResourceGroup) {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("vnetResourceGroup"), *subnetInfo.VnetResourceGroup, "must contain only printable characters"))
 	}
 
 	return allErrs
@@ -131,6 +143,7 @@ func validateProperties(properties api.AzureVirtualMachineProperties, fldPath *f
 	allErrs = append(allErrs, validateAvailabilityAndScalingConfig(properties, fldPath)...)
 	allErrs = append(allErrs, validateCapacityReservationConfig(properties.CapacityReservation, fldPath.Child("capacityReservation"))...)
 	allErrs = append(allErrs, validateSecurityProfile(properties.SecurityProfile, fldPath.Child("securityProfile"))...)
+	allErrs = append(allErrs, validateIdentityID(properties.IdentityID, fldPath.Child("identityID"))...)
 	return allErrs
 }
 
@@ -170,6 +183,8 @@ func validateHardwareProfile(hwProfile api.AzureHardwareProfile, fldPath *field.
 	var allErrs field.ErrorList
 	if utils.IsEmptyString(hwProfile.VMSize) {
 		allErrs = append(allErrs, field.Required(fldPath.Child("vmSize"), "must provide vmSize"))
+	} else if !isPrintableASCII(hwProfile.VMSize) {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("vmSize"), hwProfile.VMSize, "must contain only printable characters"))
 	}
 	return allErrs
 }
@@ -202,6 +217,8 @@ func validateOSProfile(osProfile api.AzureOSProfile, fldPath *field.Path) field.
 	var allErrs field.ErrorList
 	if utils.IsEmptyString(osProfile.AdminUsername) {
 		allErrs = append(allErrs, field.Required(fldPath.Child("adminUsername"), "adminUsername must be provided"))
+	} else if !isPrintableASCII(osProfile.AdminUsername) {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("adminUsername"), osProfile.AdminUsername, "must contain only printable characters"))
 	}
 	return allErrs
 }
@@ -222,6 +239,15 @@ func validateStorageImageRef(imageRef api.AzureImageReference, fldPath *field.Pa
 	if urnIsSet {
 		allErrs = append(allErrs, validateURN(*imageRef.URN, fldPath.Child("urn"))...)
 		return allErrs
+	}
+	if idIsSet && !isPrintableASCII(imageRef.ID) {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("id"), imageRef.ID, "must contain only printable characters"))
+	}
+	if communityGalleryImageIDIsSet && !isPrintableASCII(*imageRef.CommunityGalleryImageID) {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("communityGalleryImageID"), *imageRef.CommunityGalleryImageID, "must contain only printable characters"))
+	}
+	if sharedGalleryImageIDIsSet && !isPrintableASCII(*imageRef.SharedGalleryImageID) {
+		allErrs = append(allErrs, field.Invalid(fldPath.Child("sharedGalleryImageID"), *imageRef.SharedGalleryImageID, "must contain only printable characters"))
 	}
 
 	return allErrs
@@ -285,12 +311,53 @@ func validateDataDisks(disks []api.AzureDataDisk, fldPath *field.Path) field.Err
 	return allErrs
 }
 
+func validateIdentityID(identityID *string, fldPath *field.Path) field.ErrorList {
+	var allErrs field.ErrorList
+	if identityID != nil && !utils.IsEmptyString(*identityID) {
+		if !isPrintableASCII(*identityID) {
+			allErrs = append(allErrs, field.Invalid(fldPath, *identityID, "must contain only printable characters"))
+		} else {
+			resourceID, err := arm.ParseResourceID(*identityID)
+			if err != nil {
+				allErrs = append(allErrs, field.Invalid(fldPath, *identityID, "must be a valid Azure resource ID"))
+			} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "userAssignedIdentities") {
+				allErrs = append(allErrs, field.Invalid(fldPath, *identityID, fmt.Sprintf("provided resource ID must be of type 'userAssignedIdentities', got '%s'", resourceType)))
+			}
+		}
+	}
+	return allErrs
+}
+
 func validateAvailabilityAndScalingConfig(properties api.AzureVirtualMachineProperties, fldPath *field.Path) field.ErrorList {
 	var allErrs field.ErrorList
 
 	isZoneConfigured := properties.Zone != nil
 	isAvailabilitySetConfigured := properties.AvailabilitySet != nil && !utils.IsEmptyString(properties.AvailabilitySet.ID)
+	if isAvailabilitySetConfigured {
+		if !isPrintableASCII(properties.AvailabilitySet.ID) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, "must contain only printable characters"))
+		} else {
+			resourceID, err := arm.ParseResourceID(properties.AvailabilitySet.ID)
+			if err != nil {
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, "must be a valid Azure resource ID"))
+			} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "availabilitySets") {
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, fmt.Sprintf("provided resource ID must be of type 'availabilitySets', got '%s'", resourceType)))
+			}
+		}
+	}
 	isVirtualMachineScaleSetConfigured := properties.VirtualMachineScaleSet != nil && !utils.IsEmptyString(properties.VirtualMachineScaleSet.ID)
+	if isVirtualMachineScaleSetConfigured {
+		if !isPrintableASCII(properties.VirtualMachineScaleSet.ID) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, "must contain only printable characters"))
+		} else {
+			resourceID, err := arm.ParseResourceID(properties.VirtualMachineScaleSet.ID)
+			if err != nil {
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, "must be a valid Azure resource ID"))
+			} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "virtualMachineScaleSets") {
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, fmt.Sprintf("provided resource ID must be of type 'virtualMachineScaleSets', got '%s'", resourceType)))
+			}
+		}
+	}
 
 	/*
 			Azure API documentation clearly states that the consumers cannot set both VMSS and AvailabilitySet at the same time.
@@ -320,25 +387,29 @@ func validateCapacityReservationConfig(capacityReservationConfig *api.CapacityRe
 	}
 
 	if capacityReservationGroupID := capacityReservationConfig.CapacityReservationGroupID; capacityReservationGroupID != nil {
-		resourceID, err := arm.ParseResourceID(*capacityReservationGroupID)
-		if err != nil {
-			allErrs = append(
-				allErrs,
-				field.Invalid(
-					fldPath.Child("capacityReservationGroupID"),
-					*capacityReservationGroupID,
-					fmt.Sprintf("invalid Azure resource ID: %v", err),
-				),
-			)
-		} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "CapacityReservationGroups") {
-			allErrs = append(
-				allErrs,
-				field.Invalid(
-					fldPath.Child("capacityReservationGroupID"),
-					*capacityReservationGroupID,
-					fmt.Sprintf("provided resource ID must be of type 'CapacityReservationGroups', got '%s'", resourceType),
-				),
-			)
+		if !isPrintableASCII(*capacityReservationGroupID) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("capacityReservationGroupID"), *capacityReservationGroupID, "must contain only printable characters"))
+		} else {
+			resourceID, err := arm.ParseResourceID(*capacityReservationGroupID)
+			if err != nil {
+				allErrs = append(
+					allErrs,
+					field.Invalid(
+						fldPath.Child("capacityReservationGroupID"),
+						*capacityReservationGroupID,
+						fmt.Sprintf("invalid Azure resource ID: %v", err),
+					),
+				)
+			} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "CapacityReservationGroups") {
+				allErrs = append(
+					allErrs,
+					field.Invalid(
+						fldPath.Child("capacityReservationGroupID"),
+						*capacityReservationGroupID,
+						fmt.Sprintf("provided resource ID must be of type 'capacityReservationGroups', got '%s'", resourceType),
+					),
+				)
+			}
 		}
 	}
 	return allErrs
@@ -355,7 +426,13 @@ func validateTags(tags map[string]string, fldPath *field.Path) field.ErrorList {
 	}
 
 	var clusterKeySet, nodeRoleKeySet bool
-	for key := range tags {
+	for key, val := range tags {
+		if !isPrintableASCII(key) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("key"), key, "tag key must contain only printable characters"))
+		}
+		if !isPrintableASCII(val) {
+			allErrs = append(allErrs, field.Invalid(fldPath.Child("value"), val, "tag value must contain only printable characters"))
+		}
 		if strings.HasPrefix(key, clusterKeyPrefix) {
 			clusterKeySet = true
 		} else if strings.HasPrefix(key, nodeRoleKeyPrefix) {
@@ -390,6 +467,8 @@ func validateURN(urn string, fldPath *field.Path) field.ErrorList {
 	for index, urnPart := range urnParts {
 		if utils.IsEmptyString(urnPart) {
 			allErrs = append(allErrs, field.Required(fldPath, fmt.Sprintf("urn must have %s", urnPartLabels[index])))
+		} else if !isPrintableASCII(urnPart) {
+			allErrs = append(allErrs, field.Invalid(fldPath, urnPart, fmt.Sprintf("urn %s must contain only printable characters", urnPartLabels[index])))
 		}
 	}
 
@@ -423,4 +502,11 @@ func isValidEnumString(value string, validValues []string) bool {
 		}
 	}
 	return false
+}
+
+// printableASCII matches strings that contain only printable characters (no control characters such as \n, \r, \x00).
+var printableASCII = regexp.MustCompile(`^[[:print:]]*$`)
+
+func isPrintableASCII(s string) bool {
+	return printableASCII.MatchString(s)
 }
