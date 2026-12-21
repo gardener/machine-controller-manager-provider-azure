@@ -319,7 +319,7 @@ func validateIdentityID(identityID *string, fldPath *field.Path) field.ErrorList
 		} else {
 			resourceID, err := arm.ParseResourceID(*identityID)
 			if err != nil {
-				allErrs = append(allErrs, field.Invalid(fldPath, *identityID, "must be a valid Azure resource ID"))
+				allErrs = append(allErrs, field.Invalid(fldPath, *identityID, fmt.Sprintf("must be a valid Azure resource ID: %v", err)))
 			} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "userAssignedIdentities") {
 				allErrs = append(allErrs, field.Invalid(fldPath, *identityID, fmt.Sprintf("provided resource ID must be of type 'userAssignedIdentities', got '%s'", resourceType)))
 			}
@@ -339,7 +339,7 @@ func validateAvailabilityAndScalingConfig(properties api.AzureVirtualMachineProp
 		} else {
 			resourceID, err := arm.ParseResourceID(properties.AvailabilitySet.ID)
 			if err != nil {
-				allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, "must be a valid Azure resource ID"))
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, fmt.Sprintf("must be a valid Azure resource ID: %v", err)))
 			} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "availabilitySets") {
 				allErrs = append(allErrs, field.Invalid(fldPath.Child("availabilitySet.id"), properties.AvailabilitySet.ID, fmt.Sprintf("provided resource ID must be of type 'availabilitySets', got '%s'", resourceType)))
 			}
@@ -352,7 +352,7 @@ func validateAvailabilityAndScalingConfig(properties api.AzureVirtualMachineProp
 		} else {
 			resourceID, err := arm.ParseResourceID(properties.VirtualMachineScaleSet.ID)
 			if err != nil {
-				allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, "must be a valid Azure resource ID"))
+				allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, fmt.Sprintf("must be a valid Azure resource ID: %v", err)))
 			} else if resourceType := resourceID.ResourceType.Type; !strings.EqualFold(resourceType, "virtualMachineScaleSets") {
 				allErrs = append(allErrs, field.Invalid(fldPath.Child("virtualMachineScaleSet.id"), properties.VirtualMachineScaleSet.ID, fmt.Sprintf("provided resource ID must be of type 'virtualMachineScaleSets', got '%s'", resourceType)))
 			}
