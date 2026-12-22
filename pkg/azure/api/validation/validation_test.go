@@ -354,8 +354,8 @@ func TestValidateDataDisks(t *testing.T) {
 
 func TestValidateAvailabilityAndScalingConfig(t *testing.T) {
 	var (
-		testAvailabilitySet = api.AzureSubResource{ID: "availability-set-1"}
-		testVMScaleSet      = api.AzureSubResource{ID: "vm-scale-set-1"}
+		testAvailabilitySet = api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/availabilitySets/availability-set-1"}
+		testVMScaleSet      = api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachineScaleSets/vm-scale-set-1"}
 	)
 	fldPath := field.NewPath("providerSpec.properties")
 
@@ -386,17 +386,109 @@ func TestValidateAvailabilityAndScalingConfig(t *testing.T) {
 		{"should allow only setting of availabilitySet", nil, &testAvailabilitySet, nil, 0, nil},
 		{"should allow only setting of zone", pointer.Int(1), nil, nil, 0, nil},
 		{"should allow only setting of virtualMachineScaleSet", nil, nil, &testVMScaleSet, 0, nil},
+		{"should reject availabilitySet with invalid resource ID", nil, &api.AzureSubResource{ID: "availability-set-1"}, nil, 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.availabilitySet.id"), "Detail": Equal("must be a valid Azure resource ID: invalid resource ID: resource id 'availability-set-1' must start with '/'")}))),
+		},
+		{"should reject availabilitySet with non-printable characters", nil,
+			&api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/availabilitySets/as-1\n"}, nil, 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.availabilitySet.id"), "Detail": Equal("must contain only printable characters")}))),
+		},
+		{"should reject availabilitySet with resource ID of a different type", nil,
+			&api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachineScaleSets/vmss-1"}, nil, 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.availabilitySet.id"), "Detail": Equal("provided resource ID must be of type 'availabilitySets', got 'virtualMachineScaleSets'")}))),
+		},
+		{"should reject availabilitySet with resource ID of a child resource", nil,
+			&api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/availabilitySets/as-1/children/child-1"}, nil, 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.availabilitySet.id"), "Detail": Equal("provided resource ID must be of type 'availabilitySets', got 'availabilitySets/children'")}))),
+		},
+		{"should accept availabilitySet resource type case-insensitively", nil,
+			&api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/AVAILABILITYSETS/as-1"}, nil, 0, nil,
+		},
+		{"should report both invalid availabilitySet ID and conflict with zone", pointer.Int(1), &api.AzureSubResource{ID: "availability-set-1"}, nil, 2,
+			ConsistOf(
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.availabilitySet.id")})),
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("providerSpec.properties.zone|.availabilitySet|.virtualMachineScaleSet")})),
+			),
+		},
+		{"should reject virtualMachineScaleSet with invalid resource ID", nil, nil, &api.AzureSubResource{ID: "vm-scale-set-1"}, 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.virtualMachineScaleSet.id"), "Detail": Equal("must be a valid Azure resource ID: invalid resource ID: resource id 'vm-scale-set-1' must start with '/'")}))),
+		},
+		{"should reject virtualMachineScaleSet with non-printable characters", nil, nil,
+			&api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachineScaleSets/vmss-1\n"}, 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.virtualMachineScaleSet.id"), "Detail": Equal("must contain only printable characters")}))),
+		},
+		{"should reject virtualMachineScaleSet with resource ID of a different type", nil, nil,
+			&api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/availabilitySets/as-1"}, 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.virtualMachineScaleSet.id"), "Detail": Equal("provided resource ID must be of type 'virtualMachineScaleSets', got 'availabilitySets'")}))),
+		},
+		{"should reject virtualMachineScaleSet with resource ID of a child resource", nil, nil,
+			&api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachineScaleSets/vmss-1/virtualMachines/0"}, 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.virtualMachineScaleSet.id"), "Detail": Equal("provided resource ID must be of type 'virtualMachineScaleSets', got 'virtualMachineScaleSets/virtualMachines'")}))),
+		},
+		{"should accept virtualMachineScaleSet resource type case-insensitively", nil, nil,
+			&api.AzureSubResource{ID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/VIRTUALMACHINESCALESETS/vmss-1"}, 0, nil,
+		},
+		{"should report both invalid virtualMachineScaleSet ID and conflict with zone", pointer.Int(1), nil, &api.AzureSubResource{ID: "vm-scale-set-1"}, 2,
+			ConsistOf(
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.virtualMachineScaleSet.id")})),
+				PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeForbidden), "Field": Equal("providerSpec.properties.zone|.availabilitySet|.virtualMachineScaleSet")})),
+			),
+		},
 	}
 
-	g := NewWithT(t)
 	for _, entry := range table {
-		t.Run(entry.description, func(_ *testing.T) {
+		t.Run(entry.description, func(t *testing.T) {
+			g := NewWithT(t)
 			vmProperties := api.AzureVirtualMachineProperties{
 				AvailabilitySet:        entry.availabilitySet,
 				Zone:                   entry.zone,
 				VirtualMachineScaleSet: entry.vmScaleSet,
 			}
 			errList := validateAvailabilityAndScalingConfig(vmProperties, fldPath)
+			g.Expect(len(errList)).To(Equal(entry.expectedErrors))
+			if entry.matcher != nil {
+				g.Expect(errList).To(entry.matcher)
+			}
+		})
+	}
+}
+
+func TestValidateIdentityID(t *testing.T) {
+	const testIdentityID = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.ManagedIdentity/userAssignedIdentities/identity-1"
+	fldPath := field.NewPath("providerSpec.properties.identityID")
+
+	table := []struct {
+		description    string
+		identityID     *string
+		expectedErrors int
+		matcher        gomegatypes.GomegaMatcher
+	}{
+		{"should allow identityID to be unset", nil, 0, nil},
+		{"should allow identityID to be empty", ptr.To(""), 0, nil},
+		{"should allow a valid user assigned identity ID", ptr.To(testIdentityID), 0, nil},
+		{"should accept identityID resource type case-insensitively",
+			ptr.To("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.ManagedIdentity/USERASSIGNEDIDENTITIES/identity-1"), 0, nil,
+		},
+		{"should reject identityID with invalid resource ID", ptr.To("identity-1"), 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.identityID"), "Detail": Equal("must be a valid Azure resource ID: invalid resource ID: resource id 'identity-1' must start with '/'")}))),
+		},
+		{"should reject identityID with non-printable characters", ptr.To(testIdentityID + "\n"), 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.identityID"), "Detail": Equal("must contain only printable characters")}))),
+		},
+		{"should reject identityID with resource ID of a different type",
+			ptr.To("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm-1"), 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.identityID"), "Detail": Equal("provided resource ID must be of type 'userAssignedIdentities', got 'virtualMachines'")}))),
+		},
+		{"should reject identityID with resource ID of a child resource",
+			ptr.To(testIdentityID + "/federatedIdentityCredentials/cred-1"), 1,
+			ConsistOf(PointTo(MatchFields(IgnoreExtras, Fields{"Type": Equal(field.ErrorTypeInvalid), "Field": Equal("providerSpec.properties.identityID"), "Detail": Equal("provided resource ID must be of type 'userAssignedIdentities', got 'userAssignedIdentities/federatedIdentityCredentials'")}))),
+		},
+	}
+
+	for _, entry := range table {
+		t.Run(entry.description, func(t *testing.T) {
+			g := NewWithT(t)
+			errList := validateIdentityID(entry.identityID, fldPath)
 			g.Expect(len(errList)).To(Equal(entry.expectedErrors))
 			if entry.matcher != nil {
 				g.Expect(errList).To(entry.matcher)
@@ -609,6 +701,144 @@ func TestCapacityReservationConfig(t *testing.T) {
 	testConfig = &api.CapacityReservation{CapacityReservationGroupID: ptr.To("/subscriptions/foo/resourceGroups/bar/providers/Microsoft.Compute/CapacityReservationGroups/foobar")}
 	errList = validateCapacityReservationConfig(testConfig, fldPath)
 	g.Expect(errList).To(BeEmpty())
+}
+
+func TestCharsetValidation(t *testing.T) {
+	const control = "bad\nvalue"
+
+	fldPath := field.NewPath("providerSpec")
+
+	table := []struct {
+		description string
+		errList     func() field.ErrorList
+		field       string
+	}{
+		{
+			"should forbid control character in location",
+			func() field.ErrorList {
+				return ValidateProviderSpec(api.AzureProviderSpec{
+					Location:      control,
+					ResourceGroup: "rg",
+					SubnetInfo:    api.AzureSubnetInfo{VnetName: "vnet", SubnetName: "subnet"},
+				})
+			},
+			"providerSpec.location",
+		},
+		{
+			"should forbid control character in resourceGroup",
+			func() field.ErrorList {
+				return ValidateProviderSpec(api.AzureProviderSpec{
+					Location:      "westeurope",
+					ResourceGroup: control,
+					SubnetInfo:    api.AzureSubnetInfo{VnetName: "vnet", SubnetName: "subnet"},
+				})
+			},
+			"providerSpec.resourceGroup",
+		},
+		{
+			"should forbid control character in subnetInfo.vnetName",
+			func() field.ErrorList {
+				return validateSubnetInfo(api.AzureSubnetInfo{VnetName: control, SubnetName: "subnet"}, fldPath.Child("subnetInfo"))
+			},
+			"providerSpec.subnetInfo.vnetName",
+		},
+		{
+			"should forbid control character in subnetInfo.subnetName",
+			func() field.ErrorList {
+				return validateSubnetInfo(api.AzureSubnetInfo{VnetName: "vnet", SubnetName: control}, fldPath.Child("subnetInfo"))
+			},
+			"providerSpec.subnetInfo.subnetName",
+		},
+		{
+			"should forbid control character in subnetInfo.vnetResourceGroup",
+			func() field.ErrorList {
+				return validateSubnetInfo(api.AzureSubnetInfo{VnetName: "vnet", SubnetName: "subnet", VnetResourceGroup: ptr.To(control)}, fldPath.Child("subnetInfo"))
+			},
+			"providerSpec.subnetInfo.vnetResourceGroup",
+		},
+		{
+			"should forbid control character in vmSize",
+			func() field.ErrorList {
+				return validateHardwareProfile(api.AzureHardwareProfile{VMSize: control}, fldPath.Child("hardwareProfile"))
+			},
+			"providerSpec.hardwareProfile.vmSize",
+		},
+		{
+			"should forbid control character in adminUsername",
+			func() field.ErrorList {
+				return validateOSProfile(api.AzureOSProfile{AdminUsername: control}, fldPath.Child("osProfile"))
+			},
+			"providerSpec.osProfile.adminUsername",
+		},
+		{
+			"should forbid control character in imageReference.id",
+			func() field.ErrorList {
+				return validateStorageImageRef(api.AzureImageReference{ID: control}, fldPath.Child("imageReference"))
+			},
+			"providerSpec.imageReference.id",
+		},
+		{
+			"should forbid control character in imageReference.communityGalleryImageID",
+			func() field.ErrorList {
+				return validateStorageImageRef(api.AzureImageReference{CommunityGalleryImageID: ptr.To(control)}, fldPath.Child("imageReference"))
+			},
+			"providerSpec.imageReference.communityGalleryImageID",
+		},
+		{
+			"should forbid control character in imageReference.sharedGalleryImageID",
+			func() field.ErrorList {
+				return validateStorageImageRef(api.AzureImageReference{SharedGalleryImageID: ptr.To(control)}, fldPath.Child("imageReference"))
+			},
+			"providerSpec.imageReference.sharedGalleryImageID",
+		},
+		{
+			"should forbid control character in urn publisher",
+			func() field.ErrorList {
+				return validateURN(control+":offer:sku:version", fldPath.Child("urn"))
+			},
+			"providerSpec.urn",
+		},
+		{
+			"should forbid control character in capacityReservationGroupID",
+			func() field.ErrorList {
+				return validateCapacityReservationConfig(&api.CapacityReservation{CapacityReservationGroupID: ptr.To(control)}, fldPath.Child("capacityReservation"))
+			},
+			"providerSpec.capacityReservation.capacityReservationGroupID",
+		},
+		{
+			"should forbid control character in tag key",
+			func() field.ErrorList {
+				return validateTags(map[string]string{
+					control:                              "value",
+					"kubernetes.io-cluster-shoot--ns--x": "1",
+					"kubernetes.io-role-node":            "1",
+				}, fldPath.Child("tags"))
+			},
+			"providerSpec.tags.key",
+		},
+		{
+			"should forbid control character in tag value",
+			func() field.ErrorList {
+				return validateTags(map[string]string{
+					"my-key":                             control,
+					"kubernetes.io-cluster-shoot--ns--x": "1",
+					"kubernetes.io-role-node":            "1",
+				}, fldPath.Child("tags"))
+			},
+			"providerSpec.tags.value",
+		},
+	}
+
+	for _, entry := range table {
+		t.Run(entry.description, func(t *testing.T) {
+			g := NewWithT(t)
+			errList := entry.errList()
+			g.Expect(errList).To(ContainElement(PointTo(MatchFields(IgnoreExtras, Fields{
+				"Type":  Equal(field.ErrorTypeInvalid),
+				"Field": Equal(entry.field),
+			}))))
+		})
+	}
 }
 
 func createSecret(clientID, clientSecret, workloadIdentityTokenFile, subscriptionID, tenantID, userData string) *corev1.Secret {
