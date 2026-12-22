@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+
+# SPDX-FileCopyrightText: Contributors to the Gardener project
+#
+# SPDX-License-Identifier: Apache-2.0
+
+set -euo pipefail
+
+if [ -z "${REPO_DIR:-}" ]; then
+  REPO_DIR="$(readlink -f "$(dirname "${0}")/..")"
+  export REPO_DIR
+fi
+
+echo "repo-dir: ${REPO_DIR}"
+
+if [ "${DEPENDENCY_NAME:-}" != "github.com/gardener/machine-controller-manager" ]; then
+  echo "error: do not know how to upgrade ${DEPENDENCY_NAME:-<unset>}"
+  exit 1
+fi
+
+if [ -z "${DEPENDENCY_VERSION:-}" ]; then
+  echo "env var DEPENDENCY_VERSION must be set"
+  exit 1
+fi
+
+echo "set dependency-version of ${DEPENDENCY_NAME} to ${DEPENDENCY_VERSION}"
+
+cd "${REPO_DIR}"
+go get "${DEPENDENCY_NAME}@${DEPENDENCY_VERSION}"
+make tidy
