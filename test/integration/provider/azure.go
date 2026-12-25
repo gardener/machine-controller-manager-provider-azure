@@ -89,11 +89,14 @@ func getAccessFactoryAndConfig(secretData map[string][]byte) (access.Factory, ac
 	tenantID := helpers.ExtractCredentialsFromData(secretData, api.TenantID, api.AzureTenantID)
 	clientID := helpers.ExtractCredentialsFromData(secretData, api.ClientID, api.AzureClientID)
 	clientSecret := helpers.ExtractCredentialsFromData(secretData, api.ClientSecret, api.AzureClientSecret)
+	workloadIdentityTokenFile := helpers.ExtractCredentialsFromData(secretData, api.WorkloadIdentityTokenFile)
+
 	connectConfig := access.ConnectConfig{
-		SubscriptionID: subscriptionID,
-		TenantID:       tenantID,
-		ClientID:       clientID,
-		ClientSecret:   clientSecret,
+		SubscriptionID:            subscriptionID,
+		TenantID:                  tenantID,
+		ClientID:                  clientID,
+		ClientSecret:              clientSecret,
+		WorkloadIdentityTokenFile: workloadIdentityTokenFile,
 	}
 	return access.NewDefaultAccessFactory(), connectConfig
 }
